@@ -36,6 +36,8 @@ input[type=date],input[type=month]{min-height:40px}
 .appbar .right{display:flex;gap:8px;align-items:center;flex:none}
 .iconbtn{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-size:17px;display:grid;place-items:center;padding:0}
 .iconbtn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent)}
+.sync span{width:10px;height:10px;border-radius:50%;background:var(--muted);display:block}
+.sync.ok span{background:var(--inc)}.sync.busy span{background:var(--warn)}.sync.err span,.sync.auth span{background:var(--exp)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
 .seg button{border:0;background:transparent;padding:7px 11px;white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -150,7 +152,7 @@ i.c-inc{background:var(--inc)}i.c-exp{background:var(--exp)}i.c-sav{background:v
 <div id="nojs"><b>Файл открыт в режиме просмотра</b>Приложение, в котором открыт файл (Telegram, «Файлы», почта), показывает только картинку страницы. Открой ссылку в Safari или Chrome — тогда всё заработает.</div>
 <noscript><div style="max-width:560px;margin:20px auto;padding:20px;font:16px/1.5 system-ui,sans-serif">Включи JavaScript в настройках браузера — без него трекер не работает.</div></noscript>
 <div class="app">
-  <header class="appbar"><div class="brand" id="title">Наши финансы</div><div class="right"><div class="seg" id="viewCur"></div><button class="iconbtn" id="gear" data-tab="settings" aria-label="Настройки">⚙️</button></div></header>
+  <header class="appbar"><div class="brand" id="title">Наши финансы</div><div class="right"><button class="iconbtn sync" id="syncBtn" data-act="syncnow" aria-label="Синхронизация" hidden><span></span></button><div class="seg" id="viewCur"></div><button class="iconbtn" id="gear" data-tab="settings" aria-label="Настройки">⚙️</button></div></header>
   <main id="main"></main>
   <p class="hint" id="foot" style="text-align:center;margin:18px 0"></p>
 </div>
@@ -215,10 +217,10 @@ function defaults(){
     ops:[],debts:[],
     goals:[{id:uid(),name:"Подушка безопасности",kind:"safety",months:3,target:0,cur:"USD",deadline:"",start:0,owner:"us",share:50,created:NOW}],
     recs:[{id:uid(),name:"Проставить кэшбэк-категории в банках",amt:0,cur:"RUB",day:25,cat:""}],
-    done:{},plans:{},planInc:{}};
+    done:{},plans:{},planInc:{},del:{}};
 }
 function normalize(){
-  ["monthRates","done","plans","planInc"].forEach(k=>{if(!S[k]||typeof S[k]!=="object"||Array.isArray(S[k]))S[k]={}});
+  ["monthRates","done","plans","planInc","del"].forEach(k=>{if(!S[k]||typeof S[k]!=="object"||Array.isArray(S[k]))S[k]={}});
   ["accounts","cats","tags","ops","goals","debts","recs"].forEach(k=>{if(!Array.isArray(S[k]))S[k]=[]});
   if(!S.people)S.people={p1:"Аня",p2:"Артур"};
   if(!S.rates||!num(S.rates.BYN)||!num(S.rates.RUB))S.rates=defaults().rates;
@@ -237,9 +239,61 @@ function load(){
   L.edit={};
 }
 function saveL(){try{localStorage.setItem(LKEY,JSON.stringify(L))}catch(e){}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast("Не получилось сохранить — сделайте резервную копию в настройках")}saveL()}
-let tt;function toast(m){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),2000)}
+function localSave(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast("Не получилось сохранить — сделайте резервную копию в настройках")}}
+function save(){localSave();saveL();schedulePush()}
+let tt;function toast(m){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),2200)}
 
+/* синхронизация */
+let syncing=false,pending=false,syncTimer=null,seq=0;
+const syncOn=()=>!!(L.sync&&L.sync.url&&L.sync.key);
+const ST_TXT={ok:"всё сохранено",busy:"сохраняю…",err:"нет связи — изменения уйдут, когда появится интернет",auth:"неверный пароль"};
+function setSt(st){L.syncSt=st;const b=$("syncBtn");if(b){b.className="iconbtn sync "+st;b.title="Синхронизация: "+(ST_TXT[st]||"")}const t=$("syncTxt");if(t)t.textContent=ST_TXT[st]||""}
+async function api(body){const r=await fetch(L.sync.url,{method:"POST",body:JSON.stringify(Object.assign({key:L.sync.key},body))});return r.json()}
+function mergeArr(a,b,del){const m=new Map();(b||[]).forEach(x=>m.set(x.id,x));(a||[]).forEach(x=>{const y=m.get(x.id);if(!y||(x.mt||0)>=(y.mt||0))m.set(x.id,x)});return [...m.values()].filter(x=>!del[x.id])}
+function deepMerge(a,b){const isO=v=>v&&typeof v==="object"&&!Array.isArray(v);if(!isO(a))return a===undefined?b:a;if(!isO(b))return a;const o=Object.assign({},b);Object.keys(a).forEach(k=>{o[k]=isO(a[k])&&isO(b[k])?deepMerge(a[k],b[k]):a[k]});return o}
+function merge(l,r){if(!r)return l;const del=Object.assign({},r.del||{},l.del||{}),out=Object.assign({},r,l);
+  ["accounts","cats","tags","ops","goals","debts","recs"].forEach(k=>out[k]=mergeArr(l[k],r[k],del));
+  ["monthRates","plans","planInc","people","rates","done"].forEach(k=>out[k]=deepMerge(l[k],r[k]));
+  out.del=del;return out}
+function refresh(){const a=document.activeElement;if(draft||(a&&/^(INPUT|SELECT)$/.test(a.tagName)))return;render()}
+function schedulePush(){if(!syncOn())return;seq++;L.sync.dirty=true;saveL();clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,1200)}
+async function syncNow(){
+  if(!syncOn())return;
+  if(syncing){pending=true;return}
+  syncing=true;setSt("busy");const my=seq,s=L.sync;
+  try{
+    if(s.dirty){
+      let res=await api({action:"put",base:s.rev||0,data:S});
+      if(!res.ok&&res.error==="conflict"){S=merge(S,res.data);normalize();localSave();res=await api({action:"put",base:res.rev,data:S});refresh()}
+      if(res.ok){s.rev=res.rev;if(seq===my)s.dirty=false;else pending=true}
+      else if(res.error==="conflict")pending=true;
+      else throw new Error(res.error||"sync");
+    } else {
+      const res=await api({action:"get"});
+      if(!res.ok)throw new Error(res.error||"sync");
+      if(seq!==my)pending=true;
+      else if(!res.data){s.dirty=true;pending=true}
+      else if(res.rev!==s.rev){S=Object.assign(defaults(),res.data);normalize();localSave();s.rev=res.rev;refresh()}
+    }
+    saveL();setSt("ok");
+  }catch(e){setSt(e&&e.message==="auth"?"auth":"err")}
+  syncing=false;
+  if(pending){pending=false;setTimeout(syncNow,300)}
+}
+async function connect(url,key){
+  L.sync={url,key,rev:0,dirty:false};saveL();setSt("busy");
+  try{
+    const res=await api({action:"get"});
+    if(!res.ok)throw new Error(res.error||"sync");
+    if(res.data){
+      if(S.ops.length&&!confirm("В общем хранилище уже есть данные. Заменить ими записи на этом устройстве?\n\nОК — заменить, Отмена — объединить."))
+        {S=merge(S,res.data);normalize();L.sync.rev=res.rev;L.sync.dirty=true}
+      else{S=Object.assign(defaults(),res.data);normalize();L.sync.rev=res.rev}
+    } else {L.sync.rev=res.rev||0;L.sync.dirty=true}
+    localSave();saveL();setSt("ok");render();toast("Синхронизация подключена ✓");
+    if(L.sync.dirty)syncNow();
+  }catch(e){const auth=e&&e.message==="auth";setSt(auth?"auth":"err");delete L.sync;saveL();render();toast(auth?"Неверный пароль":"Не получилось подключиться — проверьте адрес")}
+}
 const P=k=>k==="us"?"Общий":(S.people[k]||"");
 const accById=id=>S.accounts.find(a=>a.id===id);
 const catById=id=>S.cats.find(c=>c.id===id);
@@ -466,7 +520,7 @@ function vOps(){
   <div class="chips" style="margin-bottom:12px">${[["","Оба"],["p1",S.people.p1],["p2",S.people.p2]].map(f=>`<button class="chip" data-opsw="${f[0]}" aria-pressed="${opsW===f[0]}">${esc(f[1])}</button>`).join("")}</div>
   <section class="card">${html||`<div class="empty">Операций нет. Нажмите «+», чтобы добавить.</div>`}</section>`;
 }
-  function vPlan(){
+function vPlan(){
   const ym=cur,M=S.main,ed=!!L.edit.plan,pl=planOf(ym),st=stats([ym],"",M);
   const factInc=p=>S.ops.reduce((s,o)=>o.type==="inc"&&o.who===p&&ymOf(o)===ym?s+conv(o.amt,o.cur,M,ym):s,0);
   const incRows=["p1","p2"].map(p=>{const o=pl.pi[p]||{},c=o.cur||M,f=factInc(p),pv=pl.pv(p);
@@ -581,7 +635,10 @@ function vSettings(){
   const del=(list,id)=>`<button class="x" data-sdel="${list}" data-id="${id}" aria-label="Удалить">×</button>`;
   const sec=(t,hint,body,add)=>`<section class="card"><div class="card-h"><h2>${t}</h2>${add?`<button class="btn sm" data-sadd="${add[0]}">+ ${add[1]}</button>`:""}</div>${hint?`<p class="hint" style="margin:-4px 0 8px">${hint}</p>`:""}${body||`<div class="empty">Пока пусто.</div>`}</section>`;
   const ec=S.cats.filter(c=>c.kind==="exp"&&!c.archived),ic=S.cats.filter(c=>c.kind==="inc"&&!c.archived);
-  return sec("Мы","",`<div class="fields"><label>Первый<input data-pp="p1" value="${esc(S.people.p1)}"></label><label>Второй<input data-pp="p2" value="${esc(S.people.p2)}"></label><label class="full">Название<input data-g="title" value="${esc(S.title)}"></label></div><h3>Это устройство —</h3><div class="seg wide">${["p1","p2"].map(p=>`<button data-me="${p}" aria-pressed="${L.me===p}">${esc(S.people[p])}</button>`).join("")}</div><p class="hint">От этого зависит, кто платит по умолчанию и чьи сюрпризы скрыты.</p>`)
+  const syncSec=syncOn()
+    ?sec("Синхронизация","",`<div class="note ok">Подключено · <span id="syncTxt">${ST_TXT[L.syncSt]||"проверяю…"}</span></div><p class="hint">Изменения сами уходят в общее хранилище и подтягиваются на другом телефоне. Точка вверху экрана: зелёная — всё сохранено, жёлтая — сохраняю, красная — нет связи.</p><div class="btns"><button class="btn sm" data-act="syncnow">Синхронизировать сейчас</button><button class="btn sm danger" data-act="syncoff">Отключить на этом устройстве</button></div>`)
+    :sec("Синхронизация","Чтобы вести учёт вдвоём: вставьте адрес хранилища (URL веб-приложения из Google Apps Script) и общий пароль. На втором телефоне — то же самое.",`<div class="fields"><label class="full">Адрес хранилища<input id="syUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"></label><label class="full">Пароль<input id="syKey" type="password" autocomplete="off"></label></div><div class="btns"><button class="btn primary" data-act="syncon">Подключить</button></div>`);
+  return syncSec+sec("Мы","",`<div class="fields"><label>Первый<input data-pp="p1" value="${esc(S.people.p1)}"></label><label>Второй<input data-pp="p2" value="${esc(S.people.p2)}"></label><label class="full">Название<input data-g="title" value="${esc(S.title)}"></label></div><h3>Это устройство —</h3><div class="seg wide">${["p1","p2"].map(p=>`<button data-me="${p}" aria-pressed="${L.me===p}">${esc(S.people[p])}</button>`).join("")}</div><p class="hint">От этого зависит, кто платит по умолчанию и чьи сюрпризы скрыты.</p>`)
   +sec("Валюты и курс","",`<h3 style="margin-top:0">Основная валюта бюджета</h3><div class="seg wide">${CURS.map(c=>`<button data-main="${c}" aria-pressed="${S.main===c}">${SYM[c]} ${c}</button>`).join("")}</div><p class="hint">В ней задаются лимиты и план. Итоги в другой валюте — переключатель вверху экрана.</p>
   <h3>Курс</h3><div class="fields"><label>1 $ = Br<input inputmode="decimal" data-rate="BYN" value="${fnum(r.BYN,"BYN")}"></label><label>1 $ = ₽<input inputmode="decimal" data-rate="RUB" value="${fnum(r.RUB,"BYN")}"></label><label>100 ₽ = Br<input inputmode="decimal" data-rate="R100" value="${fnum(100/num(r.RUB)*num(r.BYN),"BYN")}"></label><label class="chk" style="align-self:end;margin-bottom:10px"><input type="checkbox" data-g="autoRates" ${S.autoRates!==false?"checked":""}>обновлять сам</label></div>
   <p class="hint">Источник: ${esc(r.src||"—")}${r.date?", "+esc(r.date.split("-").reverse().join(".")):""}. Курс берётся у Нацбанка РБ раз в день. Если меняете рубли через карту «Мир» — там курс другой: впишите его в «100 ₽ = Br», автообновление выключится само.</p><div class="btns"><button class="btn sm" data-act="rates">Обновить сейчас</button></div>`)
@@ -590,7 +647,7 @@ function vSettings(){
   +sec("Категории доходов","",ic.map(c=>`<div class="srow">${inp("cats",c.id,"icon",c.icon,"Иконка","46px")}${inp("cats",c.id,"name",c.name,"Название")}${del("cats",c.id)}</div>`).join(""),["cats-inc","Категория"])
   +sec("Зоны жизни","Теги поверх категорий: такси на бачату — это «Транспорт» + #Бачата. В аналитике видно, сколько на самом деле стоит каждая зона.",S.tags.filter(t=>!t.archived).map(t=>`<div class="srow">${inp("tags",t.id,"name",t.name,"Название")}${del("tags",t.id)}</div>`).join(""),["tags","Зона"])
   +sec("Обязательные платежи и напоминания","Появляются на главной к нужному числу. Сумма 0 — просто напоминание, например проставить кэшбэк-категории.",S.recs.map(x=>`<div class="srow">${inp("recs",x.id,"name",x.name,"Название")}${inp("recs",x.id,"amt",x.amt||"","Сумма","90px",1)}${sel("recs",x.id,"cur",x.cur,curOpts)}${inp("recs",x.id,"day",x.day||"","Число","64px",1)}${sel("recs",x.id,"cat",x.cat||"",[["","— категория"]].concat(ec.map(c=>[c.id,c.icon+" "+c.name])))}${del("recs",x.id)}</div>`).join(""),["recs","Платёж"])
-  +sec("Данные","Всё хранится в этом браузере. Сохраняйте резервную копию и загружайте её на другом устройстве.",`<div class="btns" style="margin-top:0"><button class="btn sm" data-act="export">Скачать копию</button><button class="btn sm" data-act="import">Загрузить из копии</button><button class="btn sm danger" data-act="reset">Стереть всё</button></div>`)
+  +sec("Данные","Резервная копия — на всякий случай: файл со всеми данными, который можно загрузить обратно.",`<div class="btns" style="margin-top:0"><button class="btn sm" data-act="export">Скачать копию</button><button class="btn sm" data-act="import">Загрузить из копии</button><button class="btn sm danger" data-act="reset">Стереть всё</button></div>`)
   +`<div class="btns" style="justify-content:flex-end"><button class="btn primary" data-tab="home">Готово</button></div>`;
 }
 function render(){
@@ -600,8 +657,9 @@ function render(){
   const T=[["home","🏠","Главная"],["ops","🧾","Операции"],["plan","🧮","План"],["goals","🎯","Цели"],["stats","📊","Аналитика"]];
   $("tabbar").innerHTML=`<div class="in">${T.map(t=>`<button data-tab="${t[0]}" aria-current="${L.tab===t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join("")}</div>`;
   $("gear").setAttribute("aria-pressed",String(L.tab==="settings"));
-  const on=!!L.me;
+  const on=!!L.me,sb=$("syncBtn");
   $("tabbar").hidden=!on;$("fab").hidden=!on||L.tab==="settings";$("viewCur").hidden=!on;$("gear").hidden=!on;
+  sb.hidden=!on||!syncOn();sb.className="iconbtn sync "+(L.syncSt||"");sb.title="Синхронизация: "+(ST_TXT[L.syncSt]||"");
   $("foot").textContent=window.__noStorage?"Браузер не даёт сохранять данные — сделайте резервную копию в настройках.":"";
   if(!on){$("main").innerHTML=welcome();return}
   $("main").innerHTML=({home:vHome,ops:vOps,plan:vPlan,goals:vGoals,stats:vStats,settings:vSettings}[L.tab]||vHome)();
@@ -702,7 +760,7 @@ function openGoalEdit(id){const g=S.goals.find(x=>x.id===id);
 function openDebtEdit(id){const d=S.debts.find(x=>x.id===id);
   draft=d?{id:d.id,name:d.name,kind:d.kind||"person",owner:d.owner||"us",cur:d.cur,amount:String(Math.round(debtRem(d)*100)/100),rate:d.rate||"",pmt:d.pmt||"",deadline:d.deadline||"",share:d.share||""}:{id:"",name:"",kind:"person",owner:L.me||"us",cur:S.main,amount:"",rate:"",pmt:"",deadline:"",share:""};
   sheetKind="debt";showSheet(!!d)}
-function upsert(o){const i=S.ops.findIndex(x=>x.id===o.id);if(i>=0)S.ops[i]=o;else S.ops.push(o)}
+function upsert(o){o.mt=Date.now();const i=S.ops.findIndex(x=>x.id===o.id);if(i>=0)S.ops[i]=o;else S.ops.push(o)}
 function done(msg){save();closeSheet();render();toast(msg)}
 function saveOp(){
   const d=draft,a=num(d.amt);
@@ -727,7 +785,7 @@ function saveGoal(){
   if(d.kind==="safety"?!(num(d.months)>0):!(num(d.target)>0)){toast(d.kind==="safety"?"Сколько месяцев жизни?":"Впишите сумму цели");return}
   if(d.deadline&&!/^\d{4}-\d{2}$/.test(d.deadline)){toast("Срок — в формате ГГГГ-ММ");return}
   let g=S.goals.find(x=>x.id===d.id);if(!g){g={id:uid(),created:NOW};S.goals.push(g)}
-  Object.assign(g,{name,kind:d.kind,months:num(d.months),target:num(d.target),start:num(d.start),cur:d.cur,deadline:d.deadline||"",share:num(d.share),owner:d.owner});
+  Object.assign(g,{name,kind:d.kind,months:num(d.months),target:num(d.target),start:num(d.start),cur:d.cur,deadline:d.deadline||"",share:num(d.share),owner:d.owner,mt:Date.now()});
   done("Цель сохранена");
 }
 function saveDebt(){
@@ -737,11 +795,11 @@ function saveDebt(){
   let o=S.debts.find(x=>x.id===d.id);
   if(!o){if(!(amount>0)){toast("Сколько осталось отдать?");return}o={id:uid(),created:NOW,initial:amount,amount,asOfTs:Date.now()};S.debts.push(o)}
   else if(Math.abs(debtRem(o)-amount)>0.009){o.amount=amount;o.asOfTs=Date.now();if(amount>num(o.initial))o.initial=amount}
-  Object.assign(o,{name,kind:d.kind,owner:d.owner,cur:d.cur,rate:d.kind==="loan"?num(d.rate):0,pmt:num(d.pmt),deadline:d.deadline||"",share:num(d.share)});
+  Object.assign(o,{name,kind:d.kind,owner:d.owner,cur:d.cur,rate:d.kind==="loan"?num(d.rate):0,pmt:num(d.pmt),deadline:d.deadline||"",share:num(d.share),mt:Date.now()});
   done("Сохранено");
 }
 function delEntity(list){const arr=S[list],it=arr.find(x=>x.id===draft.id);if(!it||!confirm(`Удалить «${it.name}»?`))return;
-  if(S.ops.some(o=>o.goal===it.id||o.debt===it.id))it.archived=true;else S[list]=arr.filter(x=>x!==it);done("Удалено")}
+  if(S.ops.some(o=>o.goal===it.id||o.debt===it.id)){it.archived=true;it.mt=Date.now()}else{S[list]=arr.filter(x=>x!==it);S.del[it.id]=Date.now()}done("Удалено")}
 
 /* события */
 document.addEventListener("click",e=>{
@@ -770,7 +828,7 @@ document.addEventListener("click",e=>{
   if(d.dedit){openDebtEdit(d.dedit);return}
   if(d.pinccur){ensurePlanInc(cur);const p=d.pinccur,o=S.planInc[cur][p]||(S.planInc[cur][p]={amt:0,cur:S.main});o.cur=next(o.cur||S.main);save();render();return}
   if(d.main){const o=S.main,n=d.main;if(o===n)return;
-    S.cats.forEach(c=>{if(num(c.limit))c.limit=Math.round(conv(c.limit,o,n))});
+    S.cats.forEach(c=>{if(num(c.limit)){c.limit=Math.round(conv(c.limit,o,n));c.mt=Date.now()}});
     Object.keys(S.plans).forEach(ym=>{const p=S.plans[ym];Object.keys(p).forEach(id=>{if(num(p[id]))p[id]=Math.round(conv(p[id],o,n,ym))})});
     S.main=n;save();render();toast("Лимиты пересчитаны в "+n);return}
   if(d.sadd){const k=d.sadd,list=k.indexOf("cats")===0?"cats":k;let it;
@@ -779,12 +837,12 @@ document.addEventListener("click",e=>{
     else if(k==="cats-inc")it={kind:"inc",icon:"✳️",name:""};
     else if(k==="tags")it={name:""};
     else it={name:"",amt:0,cur:S.main,day:1,cat:""};
-    it.id=uid();S[list].push(it);save();render();
+    it.id=uid();it.mt=Date.now();S[list].push(it);save();render();
     const el=document.querySelector(`[data-list="${list}"][data-id="${it.id}"][data-k="name"]`);if(el)el.focus();return}
   if(d.sdel){const list=d.sdel,arr=S[list],it=arr.find(z=>z.id===d.id);if(!it)return;
     const used=list!=="recs"&&S.ops.some(o=>o.acc===it.id||o.to===it.id||o.cat===it.id||(o.tags||[]).includes(it.id));
     if(list==="accounts"&&used&&!confirm("Счёт уйдёт в архив: операции останутся в истории, но его баланс перестанет учитываться. Продолжить?"))return;
-    if(used)it.archived=true;else S[list]=arr.filter(z=>z!==it);save();render();return}
+    if(used){it.archived=true;it.mt=Date.now()}else{S[list]=arr.filter(z=>z!==it);S.del[it.id]=Date.now()}save();render();return}
   if(d.tag&&draft){const t=draft.tags,i=t.indexOf(d.tag);if(i>=0)t.splice(i,1);else t.push(d.tag);drawSheet();return}
   if(d.d&&draft){const k=d.d,v=d.v;draft[k]=v;
     if(sheetKind==="op"){
@@ -797,7 +855,7 @@ document.addEventListener("click",e=>{
   switch(d.act){
     case "close":closeSheet();return;
     case "saveop":saveOp();return;
-    case "delop":if(draft&&confirm("Удалить операцию?")){S.ops=S.ops.filter(o=>o.id!==draft.id);done("Удалено")}return;
+    case "delop":if(draft&&confirm("Удалить операцию?")){S.ops=S.ops.filter(o=>o.id!==draft.id);S.del[draft.id]=Date.now();done("Удалено")}return;
     case "savegoalop":saveGoalOp();return;
     case "savedebtop":saveDebtOp();return;
     case "savegoal":saveGoal();return;
@@ -808,9 +866,15 @@ document.addEventListener("click",e=>{
     case "cvcur":L.cv.c=next(L.cv.c);saveL();render();return;
     case "rates":toast("Обновляю курс…");updateRates(true);return;
     case "planedit":L.edit.plan=!L.edit.plan;render();return;
+    case "syncnow":if(!syncOn())return;toast("Синхронизирую…");syncNow();return;
+    case "syncon":{const u=($("syUrl").value||"").trim(),k=($("syKey").value||"").trim();
+      if(!/^https:\/\/script\.google\.com\/.+\/exec$/.test(u)){toast("Адрес должен начинаться с https://script.google.com и заканчиваться на /exec");return}
+      if(!k){toast("Впишите пароль");return}
+      toast("Подключаю…");connect(u,k);return}
+    case "syncoff":if(confirm("Отключить синхронизацию на этом устройстве? Данные останутся здесь, но перестанут обновляться.")){delete L.sync;L.syncSt="";saveL();render()}return;
     case "export":{const blob=new Blob([JSON.stringify(S,null,1)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="finance-backup-"+TODAY+".json";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);return}
     case "import":$("importFile").click();return;
-    case "reset":if(confirm("Стереть все данные и настройки? Это нельзя отменить.")){S=defaults();normalize();save();render();toast("Всё стёрто")}return;
+    case "reset":if(confirm(syncOn()?"Стереть все данные и настройки? Они сотрутся и у второго человека. Это нельзя отменить.":"Стереть все данные и настройки? Это нельзя отменить.")){S=defaults();normalize();save();render();toast("Всё стёрто")}return;
   }
 });
 document.addEventListener("input",e=>{
@@ -843,11 +907,11 @@ document.addEventListener("change",e=>{
     if(d.list==="cats"&&k==="limit")(S.plans[NOW]||(S.plans[NOW]={}))[it.id]=it.limit;
     if(d.list==="cats"&&k==="carry"&&el.checked)it.carryFrom=NOW;
     if(k==="day")it.day=Math.min(31,Math.max(1,Math.round(it.day)||1));
-    save();if(el.tagName==="SELECT"||el.type==="checkbox")render();return}
+    it.mt=Date.now();save();if(el.tagName==="SELECT"||el.type==="checkbox")render();return}
   if(d.pinc){ensurePlanInc(cur);const o=S.planInc[cur][d.pinc]||(S.planInc[cur][d.pinc]={cur:S.main});o.amt=num(el.value);save();return}
-  if(d.lim){const c=catById(d.lim);if(!c)return;(S.plans[cur]||(S.plans[cur]={}))[c.id]=num(el.value);if(cur>=NOW)c.limit=num(el.value);save();return}
-  if(d.cflag){const [k,id]=d.cflag.split(":"),c=catById(id);if(!c)return;c[k]=el.checked;if(k==="carry"&&el.checked)c.carryFrom=NOW;save();return}
-  if(d.share){const [k,id]=d.share.split(":"),o=(k==="g"?S.goals:S.debts).find(x=>x.id===id);if(o){o.share=num(el.value);save()}return}
+  if(d.lim){const c=catById(d.lim);if(!c)return;(S.plans[cur]||(S.plans[cur]={}))[c.id]=num(el.value);if(cur>=NOW)c.limit=num(el.value);c.mt=Date.now();save();return}
+  if(d.cflag){const [k,id]=d.cflag.split(":"),c=catById(id);if(!c)return;c[k]=el.checked;if(k==="carry"&&el.checked)c.carryFrom=NOW;c.mt=Date.now();save();return}
+  if(d.share){const [k,id]=d.share.split(":"),o=(k==="g"?S.goals:S.debts).find(x=>x.id===id);if(o){o.share=num(el.value);o.mt=Date.now();save()}return}
 });
 document.addEventListener("keydown",e=>{
   if(e.key==="Escape"&&draft){closeSheet();return}
@@ -863,6 +927,10 @@ $("importFile").addEventListener("change",async e=>{
 load();
 render();
 if(S.autoRates!==false&&S.rates.date!==TODAY)updateRates(false);
+if(syncOn())syncNow();
+setInterval(()=>{if(syncOn()&&!document.hidden)syncNow()},30000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&syncOn())syncNow()});
+window.addEventListener("online",()=>{if(syncOn())syncNow()});
 })();
 </script>
 </body>
