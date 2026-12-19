@@ -81,8 +81,7 @@ h3{font-size:12px;font-weight:600;color:var(--muted);margin:16px 0 6px;text-tran
 .catgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 @media (min-width:520px){.catgrid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .catbtn{border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11.5px;line-height:1.2;min-width:0}
-.catbtn b{font-size:20px
-;font-weight:400}
+.catbtn b{font-size:20px;font-weight:400}
 .catbtn span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .catbtn[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
 .mnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
@@ -136,6 +135,13 @@ i.c-inc{background:var(--inc)}i.c-exp{background:var(--exp)}i.c-sav{background:v
 .lbl{font-size:12.5px;color:var(--muted);margin:12px 0 6px;font-weight:600}
 .toast{position:fixed;left:50%;bottom:calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 84px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:12px;font-size:14px;z-index:50;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
+.fh{width:100%;display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:0;text-align:left;color:inherit}
+.fh h2{flex:1;min-width:0}
+.fh .meta{color:var(--muted);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.fh[aria-expanded=true] .meta{display:none}
+.fh .chev{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;flex:none;font-size:13px;line-height:1;transition:transform .2s}
+.fh[aria-expanded=true] .chev{transform:rotate(180deg)}
+.fb{margin-top:12px}
 #nojs{max-width:560px;margin:40px auto;padding:20px;border:1px solid #D8DEE7;border-radius:16px;background:#fff;color:#18202E;font:16px/1.5 -apple-system,system-ui,sans-serif}
 #nojs b{display:block;font-size:18px;margin-bottom:8px}
 </style>
@@ -389,21 +395,29 @@ function healthCard(short){
   ${items.map(i=>`<div class="note ${i.lvl}">${esc(i.t)}</div>`).join("")||(short?`<div class="note ok">Всё в порядке 👍</div>`:"")}</section>`;
 }
 function cvOut(){const c=L.cv,a=num(c.a);return CURS.filter(x=>x!==c.c).map(x=>`<div class="tile"><div class="l">${x}</div><div class="v">${money(conv(a,c.c,x),x)}</div></div>`).join("")}
-function ratesCard(){const r=S.rates,c=L.cv;
-  return `<section class="card"><div class="card-h"><h2>Курсы и конвертер</h2><button class="link" data-act="rates">Обновить</button></div>
-  <div class="small muted">1 $ = ${fnum(r.BYN,"BYN")} Br · 1 $ = ${fnum(r.RUB,"BYN")} ₽ · 100 ₽ = ${fnum(100/num(r.RUB)*num(r.BYN),"BYN")} Br<br>${esc(r.src||"")}${r.date?" · "+r.date.split("-").reverse().join("."):""}</div>
-  <div class="amtbox" style="margin:12px 0 8px"><input id="cvA" type="text" inputmode="decimal" value="${esc(c.a)}" aria-label="Сумма"><button class="curbtn" data-act="cvcur">${SYM[c.c]}</button></div>
-  <div class="tiles" id="cvOut">${cvOut()}</div></section>`}
-function recsCard(){
-  if(!S.recs.length)return "";
+
+/* главная: раскрывающиеся блоки */
+const isOpen=k=>L.open?!!L.open[k]:(k==="bal"||k==="month");
+const fold=(k,title,meta,body)=>`<section class="card"><button class="fh" data-fold="${k}" aria-expanded="${isOpen(k)}"><h2>${title}</h2><span class="meta">${meta}</span><span class="chev" aria-hidden="true">▾</span></button><div class="fb"${isOpen(k)?"":" hidden"}>${body}</div></section>`;
+document.addEventListener("click",e=>{const b=e.target.closest("[data-fold]");if(!b)return;if(!L.open)L.open={bal:true,month:true};const k=b.dataset.fold,v=!isOpen(k);L.open[k]=v;b.setAttribute("aria-expanded",String(v));const n=b.nextElementSibling;if(n)n.hidden=!v;saveL()});
+function homeRecs(){
   const td=+TODAY.slice(8),dn=S.done[NOW]||{},dim=daysIn(NOW);
-  const rows=[...S.recs].sort((a,b)=>num(a.day)-num(b.day)).map(r=>{
+  return [...S.recs].sort((a,b)=>num(a.day)-num(b.day)).map(r=>{
     const ok=!!dn[r.id],dd=Math.min(dim,Math.max(1,num(r.day)||1)),df=dd-td,lvl=ok?"ok":df<0?"bad":df<=3?"mid":"";
     const when=ok?"готово":df<0?"просрочено":df===0?"сегодня":df===1?"завтра":`через ${df} ${plural(df,"день","дня","дней")}`;
     return `<div class="row"><div class="grow"><div class="t">${esc(r.name||"Без названия")}</div><div class="s">${num(r.amt)?money(r.amt,r.cur)+" · ":""}${dd} ${MG[ymParts(NOW)[1]-1]}</div></div>${lvl?`<span class="badge ${lvl}">${when}</span>`:`<span class="muted small">${when}</span>`}${ok?`<button class="btn sm" data-undone="${r.id}" aria-label="Отменить">↩</button>`:`<button class="btn sm primary" data-pay="${r.id}">${num(r.amt)?"Оплатить":"Готово"}</button>`}</div>`}).join("");
-  const left=S.recs.filter(r=>!dn[r.id]).length;
-  return `<section class="card"><div class="card-h"><h2>Платежи и напоминания</h2><span class="muted small">${left?"осталось "+left:"всё сделано ✓"}</span></div>${rows}</section>`;
 }
+function homeHealth(h){
+  const col=h.score==null?"var(--muted)":h.score>=70?"var(--inc)":h.score>=45?"var(--warn)":"var(--exp)";
+  const items=h.items.filter(i=>i.lvl!=="ok").slice(0,3);
+  return `<div class="score"><div class="ring" style="border:5px solid ${col};color:${col}">${h.score==null?"—":h.score}</div><div class="muted small">${h.score==null?"Пока мало данных":h.score>=70?"Всё под контролем":h.score>=45?"Есть над чем поработать":"Нужно внимание"} · по последним 3 месяцам</div></div>
+  ${items.map(i=>`<div class="note ${i.lvl}">${esc(i.t)}</div>`).join("")||`<div class="note ok">Всё в порядке 👍</div>`}
+  <div class="btns"><button class="link" data-tab="stats">Подробнее в аналитике →</button></div>`;
+}
+function homeRates(){const r=S.rates,c=L.cv;
+  return `<div class="small muted">1 $ = ${fnum(r.BYN,"BYN")} Br · 1 $ = ${fnum(r.RUB,"BYN")} ₽ · 100 ₽ = ${fnum(100/num(r.RUB)*num(r.BYN),"BYN")} Br<br>${esc(r.src||"")}${r.date?" · "+r.date.split("-").reverse().join("."):""}</div>
+  <div class="amtbox" style="margin:12px 0 8px"><input id="cvA" type="text" inputmode="decimal" value="${esc(c.a)}" aria-label="Сумма"><button class="curbtn" data-act="cvcur">${SYM[c.c]}</button></div>
+  <div class="tiles" id="cvOut">${cvOut()}</div><div class="btns"><button class="link" data-act="rates">Обновить курс</button></div>`}
 
 /* экраны */
 function welcome(){
@@ -424,19 +438,23 @@ function vHome(){
   const accRows=accs.map(a=>{const b=accBal(a);return `<div class="row"><div class="ico">${SYM[a.cur]}</div><div class="grow"><div class="t">${esc(a.name)}</div><div class="s">${esc(P(a.owner))}</div></div><div class="amt"><div class="${b<0?"neg":""}">${money(b,a.cur)}</div>${a.cur!==V?`<div class="s">≈ ${money(conv(b,a.cur,V))}</div>`:""}</div></div>`}).join("");
   const riskRows=risk.slice(0,4).map(x=>hbar(`${esc(x.c.icon)} ${esc(x.c.name)}`,`${money(x.s,M)} <span class="muted">/ ${money(x.p,M)}</span>`,{r:x.r,lvl:x.r>1?"bad":"mid"})).join("");
   const recent=[...S.ops].sort(byNew).slice(0,5).map(o=>opRow(o)).join("");
-  return `<section class="card"><div class="muted small">Свободно сейчас · без отложенного на цели</div>
+  const h=health(),dn=S.done[NOW]||{},recLeft=S.recs.filter(r=>!dn[r.id]).length,mOps=S.ops.filter(o=>ymOf(o)===NOW).length;
+  const bal=`<div class="muted small">Свободно сейчас · без отложенного на цели</div>
   <div class="big ${free<0?"neg":""}">${money(free)}</div>
   <div class="tiles" style="margin-top:12px"><div class="tile"><div class="l">Всего на счетах</div><div class="v">${money(total)}</div></div><div class="tile"><div class="l">Отложено на цели</div><div class="v acc">${money(alloc)}</div></div></div>
   ${safe>0?`<p class="hint">Из отложенного ${money(safe)} — подушка. Это неприкасаемое.</p>`:""}
   <h3>Счета</h3>${accRows||`<div class="empty">Добавьте карты и наличные в настройках.</div>`}
-  ${!S.ops.length?`<p class="hint">Впишите, сколько сейчас лежит на каждой карте: ⚙️ → «Счета и карты» → «Остаток». Тогда баланс совпадёт с реальностью.</p>`:""}</section>
-  <section class="card"><div class="card-h"><h2>${ymName(NOW)}</h2><button class="link" data-tab="plan">План →</button></div>
-  <div class="tiles four"><div class="tile"><div class="l">Доход</div><div class="v pos">${money(st.inc)}</div></div><div class="tile"><div class="l">Расходы</div><div class="v neg">${money(st.exp)}</div></div><div class="tile"><div class="l">Долги</div><div class="v">${money(st.debt)}</div></div><div class="tile"><div class="l">Отложено</div><div class="v acc">${money(st.saved)}</div></div></div>
+  ${!S.ops.length?`<p class="hint">Впишите, сколько сейчас лежит на каждой карте: ⚙️ → «Счета и карты» → «Остаток».</p>`:""}`;
+  const month=`<div class="tiles four"><div class="tile"><div class="l">Доход</div><div class="v pos">${money(st.inc)}</div></div><div class="tile"><div class="l">Расходы</div><div class="v neg">${money(st.exp)}</div></div><div class="tile"><div class="l">Долги</div><div class="v">${money(st.debt)}</div></div><div class="tile"><div class="l">Отложено</div><div class="v acc">${money(st.saved)}</div></div></div>
   ${lplan>0?`<div class="note">По лимитам осталось <b>${money(conv(lrem,M,V))}</b> — примерно <b>${money(conv(lrem/dl,M,V))}</b> в день, до конца месяца ${dl} ${plural(dl,"день","дня","дней")}.</div>`:`<div class="note">Задайте лимиты во вкладке «План» — здесь появится, сколько можно тратить в день.</div>`}
-  ${riskRows?`<h3>Близко к лимиту</h3>${riskRows}`:lplan>0?`<p class="hint">Все лимиты в норме 👍</p>`:""}</section>
-  ${recsCard()}${healthCard(true)}
-  <section class="card"><div class="card-h"><h2>Последние операции</h2><button class="link" data-tab="ops">Все →</button></div>${recent||`<div class="empty">Пока пусто. Нажмите «+» внизу.</div>`}</section>
-  ${ratesCard()}`;
+  ${riskRows?`<h3>Близко к лимиту</h3>${riskRows}`:lplan>0?`<p class="hint">Все лимиты в норме 👍</p>`:""}
+  <div class="btns"><button class="link" data-tab="plan">Открыть план →</button></div>`;
+  return fold("bal","Баланс","свободно "+money(free),bal)
+  +fold("month",ymName(NOW),lplan>0?"по лимитам ещё "+money(conv(lrem,M,V)):"расходы "+money(st.exp),month)
+  +(S.recs.length?fold("recs","Платежи и напоминания",recLeft?"осталось "+recLeft:"всё сделано ✓",homeRecs()):"")
+  +fold("health","Финансовое здоровье",h.score==null?"мало данных":h.score+" из 100",homeHealth(h))
+  +fold("recent","Последние операции",mOps?`${mOps} ${plural(mOps,"запись","записи","записей")} за месяц`:"пока пусто",(recent||`<div class="empty">Пока пусто. Нажмите «+» внизу.</div>`)+`<div class="btns"><button class="link" data-tab="ops">Все операции →</button></div>`)
+  +fold("rates","Курсы и конвертер",`1 $ = ${fnum(S.rates.BYN,"BYN")} Br`,homeRates());
 }
 function vOps(){
   const V=L.view,F=[["all","Все"],["exp","Расходы"],["inc","Доходы"],["tr","Переводы"],["gd","Цели и долги"]];
@@ -448,7 +466,7 @@ function vOps(){
   <div class="chips" style="margin-bottom:12px">${[["","Оба"],["p1",S.people.p1],["p2",S.people.p2]].map(f=>`<button class="chip" data-opsw="${f[0]}" aria-pressed="${opsW===f[0]}">${esc(f[1])}</button>`).join("")}</div>
   <section class="card">${html||`<div class="empty">Операций нет. Нажмите «+», чтобы добавить.</div>`}</section>`;
 }
-function vPlan(){
+  function vPlan(){
   const ym=cur,M=S.main,ed=!!L.edit.plan,pl=planOf(ym),st=stats([ym],"",M);
   const factInc=p=>S.ops.reduce((s,o)=>o.type==="inc"&&o.who===p&&ymOf(o)===ym?s+conv(o.amt,o.cur,M,ym):s,0);
   const incRows=["p1","p2"].map(p=>{const o=pl.pi[p]||{},c=o.cur||M,f=factInc(p),pv=pl.pv(p);
@@ -484,37 +502,39 @@ function vPlan(){
   <section class="card"><div class="card-h"><h2>Лимиты</h2>${!ed&&ps>0?`<span class="muted small">${money(ss,M)} из ${money(ps,M)}</span>`:""}</div>${lim||`<div class="empty">Лимиты не заданы. Нажмите «✎ Настроить план».</div>`}${ed?`<p class="hint">Лимит меняется для этого месяца и всех следующих, прошлые не трогаем. «Перенос»: остаток или перерасход уходит в следующий месяц.</p>`:""}</section>${endCard}`;
 }
 function goalCard(g){
-  const i=goalInfo(g),c=g.cur,r=i.target>0?Math.min(1,Math.max(0,i.bal/i.target)):0,ls=[];let badge;
+  const i=goalInfo(g),c=g.cur,V=L.view,m=v=>money(conv(v,c,V),V),r=i.target>0?Math.min(1,Math.max(0,i.bal/i.target)):0,ls=[];let badge;
   if(i.done)badge=`<span class="badge ok">Достигнута 🎉</span>`;
-  else if(i.ml!=null&&i.ml<=0){badge=`<span class="badge bad">Срок прошёл</span>`;ls.push(`Срок был — ${ymLow(g.deadline)}. Не хватает ${money(i.left,c)}: продлите срок или пополните.`)}
+  else if(i.ml!=null&&i.ml<=0){badge=`<span class="badge bad">Срок прошёл</span>`;ls.push(`Срок был — ${ymLow(g.deadline)}. Не хватает ${m(i.left)}: продлите срок или пополните.`)}
   else if(i.need!=null){
-    badge=i.late?`<span class="badge bad">Не успеваем</span>`:i.leftThis>0?`<span class="badge mid">ещё ${money(i.leftThis,c)}</span>`:`<span class="badge ok">В плане</span>`;
-    ls.push(`Срок — ${ymLow(g.deadline)}, осталось ${mon(i.ml)}. Нужно откладывать по <b>${money(i.need,c)}</b> в месяц.`);
-    ls.push(i.leftThis>0?`В этом месяце отложено ${money(i.thisIn,c)} — осталось ${money(i.leftThis,c)}.`:`План этого месяца выполнен.${i.ml>1?` Дальше хватит ${money(i.left/(i.ml-1),c)} в месяц.`:""}`);
-    if(i.late)ls.push(i.pace>0?`При текущем темпе (${money(i.pace,c)} в месяц) закроете только ≈ ${ymLow(i.eta)}. Чтобы успеть, добавляйте ${money(Math.max(0,i.need-i.pace),c)} в месяц.`:`В прошлые месяцы пополнений не было.`);
+    badge=i.late?`<span class="badge bad">Не успеваем</span>`:i.leftThis>0?`<span class="badge mid">ещё ${m(i.leftThis)}</span>`:`<span class="badge ok">В плане</span>`;
+    ls.push(`Срок — ${ymLow(g.deadline)}, осталось ${mon(i.ml)}. Нужно откладывать по <b>${m(i.need)}</b> в месяц.`);
+    ls.push(i.leftThis>0?`В этом месяце отложено ${m(i.thisIn)} — осталось ${m(i.leftThis)}.`:`План этого месяца выполнен.${i.ml>1?` Дальше хватит ${m(i.left/(i.ml-1))} в месяц.`:""}`);
+    if(i.late)ls.push(i.pace>0?`При текущем темпе (${m(i.pace)} в месяц) закроете только ≈ ${ymLow(i.eta)}. Чтобы успеть, добавляйте ${m(Math.max(0,i.need-i.pace))} в месяц.`:`В прошлые месяцы пополнений не было.`);
   } else {badge=i.eta?`<span class="badge acc">≈ ${ymShort(i.eta)}</span>`:`<span class="badge mid">нет темпа</span>`;
-    ls.push(i.eta?`При текущем темпе (${money(i.pace,c)} в месяц) — ≈ ${ymLow(i.eta)}, через ${mon(Math.max(1,ymDiff(NOW,i.eta)))}.`:`Пополните цель — и здесь появится прогноз, когда она закроется.`)}
-  if(g.kind==="safety"&&num(g.months))ls.unshift(`Цель — ${mon(num(g.months))} жизни по минимуму (${money(conv(minimumMain(),S.main,c),c)} в месяц).`);
+    ls.push(i.eta?`При текущем темпе (${m(i.pace)} в месяц) — ≈ ${ymLow(i.eta)}, через ${mon(Math.max(1,ymDiff(NOW,i.eta)))}.`:`Пополните цель — и здесь появится прогноз, когда она закроется.`)}
+  if(g.kind==="safety"&&num(g.months))ls.unshift(`Цель — ${mon(num(g.months))} жизни по минимуму (${money(conv(minimumMain(),S.main,V),V)} в месяц).`);
   return `<section class="card"><div class="card-h"><h2>${g.kind==="safety"?"🛟":"🎯"} ${esc(g.name)}</h2>${badge}</div>
   ${g.owner&&g.owner!=="us"?`<div class="muted small" style="margin:-6px 0 6px">${esc(P(g.owner))}</div>`:""}
-  <div class="mnum">${money(i.bal,c)} <span class="muted small">из ${money(i.target,c)} · ${pct(r)}</span></div><div class="track"><i class="acc" style="width:${r*100}%"></i></div>
+  <div class="mnum">${m(i.bal)} <span class="muted small">из ${m(i.target)} · ${pct(r)}</span></div>${c!==V?`<div class="muted small">Цель ведётся в ${c}: ${money(i.bal,c)} из ${money(i.target,c)}</div>`:""}
+  <div class="track"><i class="acc" style="width:${r*100}%"></i></div>
   ${ls.map(l=>`<p class="hint" style="color:var(--ink)">${l}</p>`).join("")}
   <div class="btns"><button class="btn sm primary" data-gadd="${g.id}">+ Отложить</button><button class="btn sm" data-gtake="${g.id}">− Снять</button><button class="btn sm" data-gedit="${g.id}">Изменить</button></div></section>`;
 }
 function debtCard(d){
-  const i=debtInfo(d),c=d.cur,init=Math.max(num(d.initial),num(d.amount)),r=init>0?Math.min(1,Math.max(0,1-i.rem/init)):0,ls=[];let badge;
+  const i=debtInfo(d),c=d.cur,V=L.view,m=v=>money(conv(v,c,V),V),init=Math.max(num(d.initial),num(d.amount)),r=init>0?Math.min(1,Math.max(0,1-i.rem/init)):0,ls=[];let badge;
   if(i.done)badge=`<span class="badge ok">Закрыт 🎉</span>`;
   else if(i.ml!=null&&i.ml<=0)badge=`<span class="badge bad">Срок прошёл</span>`;
-  else if(i.need!=null){badge=i.late?`<span class="badge bad">Не успеваем</span>`:i.leftThis>0?`<span class="badge mid">ещё ${money(i.leftThis,c)}</span>`:`<span class="badge ok">В плане</span>`;
-    ls.push(`Срок — ${ymLow(d.deadline)}, осталось ${mon(i.ml)}. Нужно платить по <b>${money(i.need,c)}</b> в месяц.`)}
+  else if(i.need!=null){badge=i.late?`<span class="badge bad">Не успеваем</span>`:i.leftThis>0?`<span class="badge mid">ещё ${m(i.leftThis)}</span>`:`<span class="badge ok">В плане</span>`;
+    ls.push(`Срок — ${ymLow(d.deadline)}, осталось ${mon(i.ml)}. Нужно платить по <b>${m(i.need)}</b> в месяц.`)}
   else badge=i.eta?`<span class="badge acc">≈ ${ymShort(i.eta)}</span>`:`<span class="badge mid">нет прогноза</span>`;
   if(!i.done){
-    if(num(d.pmt))ls.push(`Плановый платёж — ${money(d.pmt,c)} в месяц. В этом месяце внесено ${money(i.thisIn,c)}.`);
-    ls.push(isFinite(i.po.n)?`При ${money(i.pay,c)} в месяц закроете ≈ ${ymLow(i.eta)}${num(d.rate)&&i.po.int>0?`, проценты ≈ ${money(i.po.int,c)}`:""}.`:num(d.rate)&&i.pay>0?`Платёж ${money(i.pay,c)} не покрывает проценты — долг не уменьшается.`:`Укажите платёж в месяц — появится прогноз.`);
+    if(num(d.pmt))ls.push(`Плановый платёж — ${m(num(d.pmt))} в месяц. В этом месяце внесено ${m(i.thisIn)}.`);
+    ls.push(isFinite(i.po.n)?`При ${m(i.pay)} в месяц закроете ≈ ${ymLow(i.eta)}${num(d.rate)&&i.po.int>0?`, проценты ≈ ${m(i.po.int)}`:""}.`:num(d.rate)&&i.pay>0?`Платёж ${m(i.pay)} не покрывает проценты — долг не уменьшается.`:`Укажите платёж в месяц — появится прогноз.`);
   }
   return `<section class="card"><div class="card-h"><h2>${d.kind==="loan"?"🏦":"🤝"} ${esc(d.name)}</h2>${badge}</div>
   <div class="muted small" style="margin:-6px 0 6px">${esc(P(d.owner))}${num(d.rate)?` · ${nf2.format(num(d.rate))}% годовых`:""}</div>
-  <div class="mnum">${money(i.rem,c)} <span class="muted small">осталось · выплачено ${pct(r)}</span></div><div class="track"><i style="width:${r*100}%"></i></div>
+  <div class="mnum">${m(i.rem)} <span class="muted small">осталось · выплачено ${pct(r)}</span></div>${c!==V?`<div class="muted small">Долг в ${c}: ${money(i.rem,c)}</div>`:""}
+  <div class="track"><i style="width:${r*100}%"></i></div>
   ${ls.map(l=>`<p class="hint" style="color:var(--ink)">${l}</p>`).join("")}
   <div class="btns">${i.done?"":`<button class="btn sm primary" data-dpay="${d.id}">Внести платёж</button>`}<button class="btn sm" data-dedit="${d.id}">Изменить</button></div></section>`;
 }
