@@ -99,6 +99,8 @@ h3{font-size:12px;font-weight:600;color:var(--muted);margin:16px 0 6px;text-tran
 .fields label,.fld{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);min-width:0}
 .fields label.chk{flex-direction:row}
 .fields input,.fields select{width:100%}
+.fields input[type=checkbox]{width:18px}
+.fields label.chk{white-space:normal}
 .full{grid-column:1/-1}
 .srow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}
 .srow:first-child{border-top:0}
@@ -418,7 +420,7 @@ function stats(yms,who,V){
     else if(o.type==="inc"){st.inc+=v;m.inc+=v;b.inc+=v;st.icats[o.cat]=(st.icats[o.cat]||0)+v}
     else if(o.type==="debt"){if(!who&&pd.has(o.debt))return;st.debt+=v;m.debt+=v;b.exp+=v}
     else if(o.type==="goal"){st.saved+=v;m.saved+=v}
-    else if(o.type==="tr"&&o.pt){st.gave+=v;b.gave+=v}});
+    else if(o.type==="tr"&&o.pt){st.gave+=v;b.gave+=v;if(who){st.exp+=v;m.exp+=v;st.cats.__pt=(st.cats.__pt||0)+v;st.forW[o.pt]=(st.forW[o.pt]||0)+v}}});
   return st;
 }
 function health(){
@@ -603,19 +605,19 @@ function opsParts(){
     const sum=list.filter(o=>inc?o.type==="inc":isOut(o)).reduce((s,o)=>s+val(o),0);
     tiles=`<div class="tile"><div class="l">${inc?"Получено":"Потрачено"}</div><div class="v ${inc?"pos":"neg"}">${money(sum)}</div></div><div class="tile"><div class="l">Операций</div><div class="v">${list.length}</div></div>`;
   }else{
-    const st=stats(ms,opsW,V);
+    const st=stats(ms,opsW,V);if(!opsW){const r=["p1","p2"].filter(p=>st.by[p].gave>0).map(p=>`Перевод ${esc(S.people[p])} → ${esc(S.people[other(p)])}: <b>${money(st.by[p].gave)}</b>, в расходы не входит`);if(r.length)note=`<div class="note" style="margin:0 0 10px">${r.join("<br>")}</div>`}
     tiles=`<div class="tile"><div class="l">Доходы</div><div class="v pos">${money(st.inc)}</div></div><div class="tile"><div class="l">Расходы и долги</div><div class="v neg">${money(st.exp+st.debt)}</div></div>`;
     if(opsW){
       const nm=esc(S.people[other(opsW)]),got=S.ops.filter(o=>o.type==="tr"&&o.pt===opsW&&inP(o)).reduce((s,o)=>s+val(o),0),r=[];
-      if(st.gave>0)r.push(`Перевод → ${nm}: <b>${money(st.gave)}</b>`);
-      if(got>0)r.push(`Перевод ← ${nm}: <b>${money(got)}</b>`);
-      if(r.length)note=`<div class="note" style="margin:0 0 10px">${r.join("<br>")}<div class="small muted">В доходы и расходы не входит</div></div>`;
+      if(st.gave>0)r.push(`В расходах есть перевод → ${nm}: <b>${money(st.gave)}</b>`);
+      if(got>0)r.push(`Перевод ← ${nm}: <b>${money(got)}</b>, в доходы не входит`);
+      if(r.length)note=`<div class="note" style="margin:0 0 10px">${r.join("<br>")}</div>`;
     }
   }
   let html="",day="";
   list.slice(0,MAX).forEach(o=>{
     if(o.date!==day){day=o.date;
-      const t=list.filter(x=>x.date===day&&x.type==="exp"&&!isHidden(x)).reduce((s,x)=>s+val(x),0),y=String(day).slice(0,4);
+      const t=list.filter(x=>x.date===day&&((x.type==="exp"&&!isHidden(x))||(opsW&&x.type==="tr"&&x.pt))).reduce((s,x)=>s+val(x),0),y=String(day).slice(0,4);
       html+=`<div class="day"><span>${dayName(day)}${y!==NOW.slice(0,4)?" · "+y:""}</span><span>${t?"−"+money(t):""}</span></div>`}
     html+=opRow(o)});
   if(list.length>MAX)html+=`<p class="hint">Показаны последние ${MAX} операций, в суммах учтены все.</p>`;
@@ -738,7 +740,7 @@ function vStats(){
   const trend=t3.inc||t3.exp?`<section class="card"><h2 style="margin-bottom:8px">Если всё продолжится так</h2><div class="tiles"><div class="tile"><div class="l">Отложите за год</div><div class="v acc">${money(ts3*12)}</div></div><div class="tile"><div class="l">Свободный остаток в месяц</div><div class="v ${ff<0?"neg":"pos"}">${money(ff)}</div></div></div><p class="hint">В среднем за 3 месяца: доход ${money(ti3)}, расходы и долги ${money(to3)}, отложено ${money(ts3)} в месяц. ${ff>0?"Свободный остаток можно направить в цели — они закроются раньше.":ff<0?"Тратите больше, чем приходит: разница идёт из запасов.":""}</p><button class="link" data-tab="goals">Прогноз по целям →</button></section>`:"";
   return `<div style="display:grid;gap:8px;margin-bottom:12px">${seg("per",per,[["1","Месяц"],["3","3 мес"],["6","6 мес"],["12","Год"],["all","Всё"]])}${seg("perw",perW,[["","Вместе"],["p1",S.people.p1],["p2",S.people.p2]])}</div>
   <section class="card"><div class="card-h"><h2>${n===1?ymName(yms[0]):ymShort(yms[0])+" — "+ymShort(yms[n-1])}</h2></div>
-  <div class="tiles four"><div class="tile"><div class="l">Доход</div><div class="v pos">${money(st.inc)}</div></div><div class="tile"><div class="l">Расходы и долги</div><div class="v neg">${money(out)}</div></div><div class="tile"><div class="l">Отложено</div><div class="v acc">${money(st.saved)}</div></div><div class="tile"><div class="l">Доля сбережений</div><div class="v">${rate==null?"—":pct(rate)}</div></div></div>${perW&&st.gave>0?`<div class="note">Перевод → ${esc(S.people[other(perW)])}: <b>${money(st.gave)}</b>. В расходы не входит.</div>`:""}
+  <div class="tiles four"><div class="tile"><div class="l">Доход</div><div class="v pos">${money(st.inc)}</div></div><div class="tile"><div class="l">Расходы и долги</div><div class="v neg">${money(out)}</div></div><div class="tile"><div class="l">Отложено</div><div class="v acc">${money(st.saved)}</div></div><div class="tile"><div class="l">Доля сбережений</div><div class="v">${rate==null?"—":pct(rate)}</div></div></div>${perW&&st.gave>0?`<div class="note">Перевод → ${esc(S.people[other(perW)])}: <b>${money(st.gave)}</b>. Входит в расходы.</div>`:""}
   ${n>1?`<p class="hint">В среднем за месяц: доход ${money(st.inc/n)}, расходы и долги ${money(out/n)}, отложено ${money(st.saved/n)}.</p>`:""}${chart}</section>
   <section class="card"><h2 style="margin-bottom:6px">Расходы по категориям</h2>${catRows||`<div class="empty">Нет расходов за период.</div>`}</section>
   ${who}${forRows?`<section class="card"><h2 style="margin-bottom:6px">На кого тратим</h2>${forRows}</section>`:""}
@@ -784,7 +786,7 @@ function render(){
   const on=!!L.me,sb=$("syncBtn");
   $("tabbar").hidden=!on;$("fab").hidden=!on||L.tab==="settings";$("viewCur").hidden=!on;$("gear").hidden=!on;
   sb.hidden=!on||!syncOn();sb.className="iconbtn sync "+(L.syncSt||"");sb.title="Синхронизация: "+(ST_TXT[L.syncSt]||"");
-  $("foot").textContent=window.__noStorage?"Браузер не даёт сохранять данные — сделайте резервную копию в настройках.":"Версия 2";
+  $("foot").textContent=window.__noStorage?"Браузер не даёт сохранять данные — сделайте резервную копию в настройках.":"Версия 5";
   if(!on){$("main").innerHTML=welcome();return}
   $("main").innerHTML=({home:vHome,ops:vOps,plan:vPlan,goals:vGoals,stats:vStats,settings:vSettings}[L.tab]||vHome)();
 }
@@ -802,7 +804,7 @@ function sOp(){
   if(d.type==="inc"){const oth=other(d.who);h+=`<div class="note" style="margin-top:0">Взяли в долг? <button class="link" data-act="todebt">Это долг →</button><br>Деньги от ${esc(S.people[oth])}? <button class="link" data-act="topartner">Это перевод →</button></div>`}
   if(d.type==="tr"){const to=accById(d.to),[pf,pt]=(d.pt||"").split(">");
     h+=`<div class="lbl">Чей перевод</div><div class="chips"><button class="chip" data-d="pt" data-v="" aria-pressed="${!d.pt}">Между своими счетами</button>${[["p1","p2"],["p2","p1"]].map(([f,t])=>`<button class="chip" data-d="pt" data-v="${f}>${t}" aria-pressed="${d.pt===f+">"+t}">${esc(S.people[f])} → ${esc(S.people[t])}</button>`).join("")}</div>`;
-    if(d.pt){h+=`<p class="hint">В личной статистике отправителя это отдельная строка, а не трата. Для ${esc(S.people[pt])} — не доход, а пополнение счёта. В общих итогах не считается: траты будут видны, когда деньги потратят.</p>`;
+    if(d.pt){h+=`<p class="hint">Для отправителя это расход в личной статистике. Для ${esc(S.people[pt])} — не доход, а пополнение счёта. В общих итогах не считается: траты будут видны, когда деньги потратят.</p>`;
       const miss=[pf,pt].filter(p=>!liveAcc().some(a=>a.owner===p));
       if(miss.length)h+=`<div class="note mid">У ${miss.map(p=>esc(S.people[p])).join(" и ")} нет своих счетов. Заведите их в ⚙️ → «Счета и карты» с владельцем — тогда у каждого будет честный баланс.</div>`}
     h+=`<div class="lbl">Откуда</div><div class="chips scroll">${accChips("acc")}</div><div class="lbl">Куда</div><div class="chips scroll">${accChips("to",d.acc)}</div>${to&&to.cur!==d.cur?`<div class="lbl">Пришло на «${esc(to.name)}», ${SYM[to.cur]}</div><input id="dAmt2" type="text" inputmode="decimal" value="${esc(d.amt2)}" style="width:100%">`:""}`;
