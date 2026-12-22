@@ -459,7 +459,7 @@ function opRow(o){
   else if(o.type==="borrow"){const d=S.debts.find(x=>x.id===o.debt);ico="🤝";t="Взято в долг: "+(d?d.name:"");amt="+"+money(o.amt,o.cur)}
   if(a&&o.type!=="tr")s.push(a.name);
   if(o.surprise)t="🎁 "+t;
-  if(o.note)s.push(o.note);
+  if(o.note){if(opsC)t=(o.surprise?"🎁 ":"")+o.note;else s.push(o.note)}
   const tg=(o.tags||[]).map(id=>{const x=S.tags.find(z=>z.id===id);return x?"#"+x.name:""}).filter(Boolean).join(" ");if(tg)s.push(tg);
   const alt=o.cur!==L.view&&o.type!=="tr"?`<div class="s">≈ ${money(conv(Math.abs(num(o.amt)),o.cur,L.view,ym))}</div>`:"";
   return `<div class="row" data-edit="${o.id}" style="cursor:pointer"><div class="ico">${esc(ico)}</div><div class="grow"><div class="t">${esc(t)}</div><div class="s">${esc(s.join(" · "))}</div></div><div class="amt"><div class="${cls}">${amt}</div>${alt}</div></div>`;
@@ -545,16 +545,25 @@ function vHome(){
   +fold("health","Финансовое здоровье",h.score==null?"мало данных":h.score+" из 100",healthBody(h,true)+`<div class="btns"><button class="link" data-tab="stats">Подробнее в аналитике →</button></div>`)
   +fold("rates","Курсы и конвертер",ratesMeta(),homeRates());
 }
+let opsC="";
+document.addEventListener("change",e=>{if(e.target.id!=="opsCat")return;opsC=e.target.value;opsF="all";render()});
 function vOps(){
+  if(opsC&&(opsF!=="all"||!catById(opsC)))opsC="";
   const V=L.view,F=[["all","Все"],["exp","Расходы"],["inc","Доходы"],["tr","Переводы"],["gd","Цели и долги"]];
-  const list=S.ops.filter(o=>ymOf(o)===cur&&(opsF==="all"||(opsF==="gd"?o.type==="goal"||o.type==="debt"||o.type==="borrow":o.type===opsF))&&(!opsW||o.who===opsW)).sort(byNew);
+  const list=S.ops.filter(o=>ymOf(o)===cur&&(opsF==="all"||(opsF==="gd"?o.type==="goal"||o.type==="debt"||o.type==="borrow":o.type===opsF))&&(!opsW||o.who===opsW)&&(!opsC||(o.cat===opsC&&!isHidden(o)))).sort(byNew);
   const st=stats([cur],opsW,V),dayOut=x=>(x.type==="exp"&&!isHidden(x))||(opsW&&x.type==="tr"&&x.pt);let html="",day="";
   list.forEach(o=>{if(o.date!==day){day=o.date;const t=list.filter(x=>x.date===day&&dayOut(x)).reduce((s,x)=>s+conv(x.amt,x.cur,V,ymOf(x)),0);html+=`<div class="day"><span>${dayName(day)}</span><span>${t?"−"+money(t):""}</span></div>`}html+=opRow(o)});
-  return `${mnav()}<div class="tiles" style="margin-bottom:10px"><div class="tile"><div class="l">Доходы</div><div class="v pos">${money(st.inc)}</div></div><div class="tile"><div class="l">Расходы и долги</div><div class="v neg">${money(st.exp+st.debt)}</div></div></div>
+  const group=(k,label)=>{const cs=S.cats.filter(c=>c.kind===k&&(!c.archived||S.ops.some(o=>o.cat===c.id)));return cs.length?`<optgroup label="${label}">${cs.map(c=>`<option value="${esc(c.id)}" ${opsC===c.id?"selected":""}>${esc(c.icon)} ${esc(c.name)}</option>`).join("")}</optgroup>`:""};
+  const catSel=`<div style="position:relative;margin-bottom:10px"><select id="opsCat" aria-label="Категория" style="width:100%;padding-right:34px${opsC?";border-color:var(--accent)":""}"><option value="">Все категории</option>${group("exp","Расходы")}${group("inc","Доходы")}</select><span aria-hidden="true" class="muted" style="position:absolute;right:13px;top:50%;transform:translateY(-50%);pointer-events:none">▾</span></div>`;
+  const c=opsC?catById(opsC):null,sum=list.reduce((s,o)=>s+conv(o.amt,o.cur,V,ymOf(o)),0);
+  const tiles=c?`<div class="tile"><div class="l">${c.kind==="inc"?"Получено":"Потрачено"}</div><div class="v ${c.kind==="inc"?"pos":"neg"}">${money(sum)}</div></div><div class="tile"><div class="l">Операций</div><div class="v">${list.length}</div></div>`
+    :`<div class="tile"><div class="l">Доходы</div><div class="v pos">${money(st.inc)}</div></div><div class="tile"><div class="l">Расходы и долги</div><div class="v neg">${money(st.exp+st.debt)}</div></div>`;
+  return `${mnav()}<div class="tiles" style="margin-bottom:10px">${tiles}</div>
+  ${catSel}
   <div class="chips scroll" style="margin-bottom:8px">${F.map(f=>`<button class="chip" data-opsf="${f[0]}" aria-pressed="${opsF===f[0]}">${f[1]}</button>`).join("")}</div>
   <div class="chips" style="margin-bottom:12px">${[["","Оба"],["p1",S.people.p1],["p2",S.people.p2]].map(f=>`<button class="chip" data-opsw="${f[0]}" aria-pressed="${opsW===f[0]}">${esc(f[1])}</button>`).join("")}</div>
-  ${opsW?`<p class="hint" style="margin:-4px 2px 10px">Личные цифры: переводы партнёру считаются расходом.</p>`:""}
-  <section class="card">${html||`<div class="empty">Операций нет. Нажмите «+», чтобы добавить.</div>`}</section>`;
+  ${opsW&&!opsC?`<p class="hint" style="margin:-4px 2px 10px">Личные цифры: переводы партнёру считаются расходом.</p>`:""}
+  <section class="card">${html||`<div class="empty">${opsC?"В этой категории за месяц операций нет.":"Операций нет. Нажмите «+», чтобы добавить."}</div>`}</section>`;
 }
 function vPlan(){
   const ym=cur,M=S.main,ed=!!L.edit.plan,pl=planOf(ym),st=stats([ym],"",M);
